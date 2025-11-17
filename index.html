@@ -1,0 +1,568 @@
+<!-- Overlay για password -->
+<div id="overlay" style="
+  position:fixed; top:0; left:0; width:100%; height:100%;
+  background:#0b0f14; color:#e6e6e6; display:flex;
+  flex-direction:column; align-items:center; justify-content:center;
+  z-index:9999; font-family:Arial, sans-serif;">
+  <h1>Welcome to the dark side of the internet</h1>
+  <input id="passwordInput" type="password" placeholder="Enter access code"
+    style="margin-top:20px; padding:10px; border-radius:6px; border:1px solid #243042; background:#161a20; color:#e6e6e6;">
+  <button onclick="checkPassword()" style="margin-top:12px; padding:10px 20px; border:none; border-radius:6px; background:#5cc9ff; color:#0b0f14; cursor:pointer;">
+    Enter
+  </button>
+  <p id="errorMsg" style="color:#ff6b6b; margin-top:10px; display:none;">Wrong code, try again.</p>
+</div>
+
+<script>
+  function checkPassword(){
+    const input = document.getElementById("passwordInput").value;
+    if(input === "IEBAJF2J"){
+      document.getElementById("overlay").style.display = "none";
+    } else {
+      document.getElementById("errorMsg").style.display = "block";
+    }
+  }
+</script>
+
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Dirter</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <style>
+    :root{
+      --bg:#0b0f13; --bg2:#11161d; --card:#0d1216; --border:#152029;
+      --text:#cfe3ea; --muted:#7a8c99; --accent:#49c0ce;
+    }
+    *{box-sizing:border-box}
+    body{background:var(--bg);color:var(--text);font-family:Arial, sans-serif;margin:0}
+    header{background:var(--bg2);padding:14px;text-align:center;border-bottom:1px solid var(--border)}
+    header .brand{display:inline-flex;align-items:center;gap:10px;font-weight:800;color:var(--accent)}
+    header .logo{font-size:22px}
+    .container{max-width:900px;margin:22px auto;padding:0 16px}
+    .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px;margin-bottom:14px}
+    .split{display:grid;grid-template-columns:1.3fr .7fr;gap:14px}
+    @media (max-width:900px){.split{grid-template-columns:1fr}}
+    input,textarea{width:100%;background:#0c1217;color:var(--text);border:1px solid var(--border);border-radius:10px;padding:10px}
+    textarea{min-height:90px;resize:vertical}
+    button{background:var(--accent);color:#061318;border:none;border-radius:10px;padding:10px 14px;font-weight:700;cursor:pointer}
+    button.secondary{background:transparent;color:var(--accent);border:1px solid var(--accent)}
+    .row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+    .muted{color:var(--muted);font-size:13px}
+    .title{font-weight:800;margin:0 0 8px}
+    .handle{color:var(--accent);font-weight:700}
+    .tweet{padding:10px;border:1px solid var(--border);border-radius:10px;background:#0c1217;margin-top:10px}
+    .meta{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-bottom:6px}
+    .list{display:flex;flex-direction:column;gap:10px}
+    .chip{border:1px solid var(--border);padding:6px 10px;border-radius:999px;margin:4px 6px 0 0;display:inline-block}
+    .chip .add{margin-left:8px;color:var(--accent);cursor:pointer}
+    .member{background:#0c1217;border:1px solid var(--border);border-radius:999px;padding:6px 10px;font-size:12px;margin:4px 6px 0 0;display:inline-block}
+    .groupItem{border:1px dashed var(--border);border-radius:10px;padding:10px}
+  </style>
+</head>
+<body>
+<header>
+  <div class="brand"><span class="logo">🕶</span><span>Dirter</span><span class="muted">· Public & Private</span></div>
+</header>
+<div class="container" id="app"></div>
+
+<script>
+/* ===== Safe storage & state ===== */
+const S = {
+  get(k, def){ try{ const v = JSON.parse(localStorage.getItem(k)); return v ?? def; }catch(e){ return def; } },
+  set(k, v){ localStorage.setItem(k, JSON.stringify(v)); }
+};
+let currentUser = S.get("dirter_currentUser", null);
+let users       = S.get("dirter_users", {});            // {username:{password}}
+let publicPosts = S.get("dirter_publicPosts", []);      // [{id,handle,content,time}]
+let groups      = S.get("dirter_groups", []);           // [{id,name,owner,members:[]}]
+let messages    = S.get("dirter_messages", {});         // {groupId:[{handle,text,time}]}
+let currentGroup = null;
+let selectedSet = new Set();
+
+function saveAll(){
+  S.set("dirter_currentUser", currentUser);
+  S.set("dirter_users", users);
+  S.set("dirter_publicPosts", publicPosts);
+  S.set("dirter_groups", groups);
+  S.set("dirter_messages", messages);
+}
+
+/* ===== Auth ===== */
+function showAuth(){
+  const app=document.getElementById("app");
+  app.innerHTML=`
+    <div class="card">
+      <h2 class="title">Log in</h2>
+      <input id="loginUser" placeholder="Username">
+      <input id="loginPass" type="password" placeholder="Password">
+      <div class="row">
+        <button onclick="login()">Log in</button>
+        <span class="muted">Anonymous accounts — no email required.</span>
+      </div>
+    </div>
+    <div class="card">
+      <h2 class="title">Sign up</h2>
+      <input id="signupUser" placeholder="Choose a username">
+      <input id="signupPass" type="password" placeholder="Choose a password">
+      <button onclick="signup()">Create account</button>
+    </div>
+  `;
+}
+function signup(){
+  const u=document.getElementById("signupUser").value.trim();
+  const p=document.getElementById("signupPass").value.trim();
+  if(!u||!p){ alert("Fill all fields"); return; }
+  if(users[u]){ alert("User already exists"); return; }
+  users[u] = { password:p };
+  saveAll();
+  alert("Account created! Please log in.");
+}
+function login(){
+  const u=document.getElementById("loginUser").value.trim();
+  const p=document.getElementById("loginPass").value.trim();
+  if(!u||!p){ alert("Fill all fields"); return; }
+  if(!users[u] || users[u].password !== p){ alert("Wrong username or password"); return; }
+  currentUser = u;
+  saveAll();
+  showHome();
+}
+function logout(){ currentUser=null; saveAll(); showAuth(); }
+
+/* ===== Home ===== */
+function showHome(){
+  currentGroup = null;
+  selectedSet = new Set();
+  const app=document.getElementById("app");
+  app.innerHTML=`
+    <div class="split">
+      <div>
+        <div class="card">
+          <div class="row" style="justify-content:space-between">
+            <h2 class="title">Public timeline</h2>
+            <button class="secondary" onclick="logout()">Logout</button>
+          </div>
+          <textarea id="publicComposer" placeholder="What's happening?"></textarea>
+          <div class="row" style="margin-top:8px">
+            <button onclick="publishPublic()">Tweet</button>
+            <span class="muted">Everyone can see public tweets.</span>
+          </div>
+        </div>
+        <div class="card"><div id="publicFeed"></div></div>
+      </div>
+      <div>
+        <div class="card">
+          <h2 class="title">Private groups</h2>
+          <div class="muted">Invite-only. Only members can enter.</div>
+        </div>
+        <div class="card">
+          <h3 class="title">Create a private group</h3>
+          <input id="groupName" placeholder="Group name">
+          <div class="muted" style="margin-top:6px">Search and add users to invite</div>
+          <input id="userSearch" placeholder="Search users (type 2+ letters)" oninput="renderUserSearch()">
+          <div id="searchResults"></div>
+          <div class="muted" style="margin-top:8px">Selected members:</div>
+          <div id="selectedMembers"></div>
+          <div class="row" style="margin-top:8px">
+            <button onclick="createGroup()">Create group</button>
+          </div>
+        </div>
+        <div class="card">
+          <h3 class="title">My groups</h3>
+          <div id="groupsList" class="list"></div>
+        </div>
+      </div>
+    </div>
+  `;
+  renderPublicFeed();
+  renderSelectedMembers();
+  renderGroupsList();
+}
+
+/* ===== Public timeline ===== */
+function publishPublic(){
+  const text = document.getElementById("publicComposer").value.trim();
+  if(!text){ return; }
+  publicPosts.unshift({
+    id: Date.now(),
+    handle: "@"+currentUser,
+    content: escapeHtml(text),
+    time: new Date().toLocaleString()
+  });
+  document.getElementById("publicComposer").value = "";
+  saveAll();
+  renderPublicFeed();
+}
+function renderPublicFeed(){
+  const feed=document.getElementById("publicFeed");
+  feed.innerHTML="";
+  if(publicPosts.length===0){
+    feed.innerHTML = `<div class="muted">No public tweets yet.</div>`;
+    return;
+  }
+  publicPosts.forEach(p=>{
+    const div=document.createElement("div");
+    div.className="tweet";
+    div.innerHTML=`
+      <div class="meta"><span class="handle">${p.handle}</span><span>${p.time}</span></div>
+      <div>${p.content}</div>
+    `;
+    feed.appendChild(div);
+  });
+}
+
+/* ===== Groups: search, select, create ===== */
+function renderUserSearch(){
+  const q = document.getElementById("userSearch").value.trim().toLowerCase();
+  const box = document.getElementById("searchResults");
+  box.innerHTML = "";
+  if(q.length < 2){
+    box.innerHTML = `<div class="muted">Type at least 2 letters.</div>`;
+    return;
+  }
+  const names = Object.keys(users)
+    .filter(u => u.toLowerCase().includes(q))
+    .filter(u => u !== currentUser && !selectedSet.has(u));
+  if(names.length === 0){
+    box.innerHTML = `<div class="muted">No users found.</div>`;
+    return;
+  }
+  names.forEach(u=>{
+    const chip = document.createElement("div");
+    chip.className = "chip";
+    chip.innerHTML = `@${u} <span class="add" onclick="addSelected('${u}')">+ add</span>`;
+    box.appendChild(chip);
+  });
+}
+function addSelected(u){ selectedSet.add(u); renderSelectedMembers(); }
+function removeSelected(u){ selectedSet.delete(u); renderSelectedMembers(); }
+function renderSelectedMembers(){
+  const box = document.getElementById("selectedMembers");
+  box.innerHTML = "";
+  if(selectedSet.size === 0){
+    box.innerHTML = `<span class="muted">—</span>`;
+    return;
+  }
+  selectedSet.forEach(u=>{
+    const m = document.createElement("span");
+    m.className = "member";
+    m.innerHTML = `@${u} <span style="margin-left:8px;cursor:pointer" onclick="removeSelected('${u}')">✖</span>`;
+    box.appendChild(m);
+  });
+}
+function createGroup(){
+  const name = document.getElementById("groupName").value.trim();
+  if(!name){ alert("Enter a group name"); return; }
+  const id = Date.now();
+  const members = [currentUser, ...Array.from(selectedSet)];
+  const g = { id, name, owner: currentUser, members };
+  groups.push(g);
+  messages[id] = [{
+    handle: "🕶 Dirter",
+    text: `Welcome to private group "${name}"!`,
+    time: new Date().toLocaleString()
+  }];
+  selectedSet.clear();
+  document.getElementById("groupName").value = "";
+  document.getElementById("userSearch").value = "";
+  renderSelectedMembers();
+  renderUserSearch();
+  saveAll();
+  renderGroupsList();
+}
+
+/* ===== Groups list & entry ===== */
+function renderGroupsList(){
+  const list = document.getElementById("groupsList");
+  list.innerHTML = "";
+  const mine = groups.filter(g => g.members.includes(currentUser));
+  if(mine.length === 0){
+    list.innerHTML = `<div class="muted">You have no groups yet.</div>`;
+    return;
+  }
+  mine.forEach(g=>{
+    const item = document.createElement("div");
+    item.className = "groupItem";
+    item.innerHTML = `
+      <div class="title">${g.name}</div>
+      <div class="muted">Owner: @${g.owner}</div>
+      <div class="muted">Members: ${g.members.map(m=>"@"+m).join(", ")}</div>
+      <div class="row" style="margin-top:6px">
+        <button onclick="enterGroup(${g.id})">Enter</button>
+      </div>
+    `;
+    list.appendChild(item);
+  });
+}
+function enterGroup(id){
+  const g = groups.find(x => x.id === id);
+  if(!g || !g.members.includes(currentUser)){
+    alert("You are not a member of this group.");
+    return;
+  }
+  currentGroup = id;
+  const app = document.getElementById("app");
+  app.innerHTML = `
+    <div class="card">
+      <h2 class="title">Group: ${g.name}</h2>
+      <div class="muted">Members: ${g.members.map(m => "@" + m).join(", ")}</div>
+      <div class="row" style="margin-top:6px">
+        <button class="secondary" onclick="showHome()">← Exit</button>
+      </div>
+    </div>
+    <div class="card">
+      <h3 class="title">Messages</h3>
+      <div id="messagesBox" class="list" style="max-height:50vh; overflow:auto;"></div>
+    </div>
+    <div class="card">
+      <textarea id="msgText" placeholder="Write a message..."></textarea>
+      <button onclick="sendMessage()">Send</button>
+    </div>
+  `;
+  renderMessages();
+}
+
+/* ===== Messaging ===== */
+function renderMessages(){
+  const box = document.getElementById("messagesBox");
+  const msgs = messages[currentGroup] || [];
+  box.innerHTML = "";
+  if(msgs.length === 0){
+    box.innerHTML = `<div class="muted">No messages yet.</div>`;
+    return;
+  }
+  msgs.forEach(m=>{
+    const div = document.createElement("div");
+    div.className = "tweet";
+    div.innerHTML = `
+      <div class="meta"><span class="handle">${m.handle}</span><span>${m.time}</span></div>
+      <div>${m.text}</div>
+    `;
+    box.appendChild(div);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+function sendMessage(){
+  const t = document.getElementById("msgText").value.trim();
+  if(!t) return;
+  if(!messages[currentGroup]) messages[currentGroup] = [];
+  messages[currentGroup].push({
+    handle: "@"+currentUser,
+    text: escapeHtml(t),
+    time: new Date().toLocaleString()
+  });
+  document.getElementById("msgText").value = "";
+  saveAll();
+  renderMessages();
+}
+
+/* ===== Utils ===== */
+function escapeHtml(s){
+  return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+}
+
+/* ===== Boot ===== */
+window.addEventListener('DOMContentLoaded', () => {
+  if(currentUser){ showHome(); } else { showAuth(); }
+});
+</script>
+</body>
+</html>
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Dark Stream Demo</title>
+  <style>
+    body { background:#0f1216; color:#e6e6e6; font-family:Arial, sans-serif; }
+    h2 { margin:16px; }
+    .tweet { background:#161a20; margin:12px; padding:12px; border-radius:10px; }
+    .meta { font-weight:bold; margin-bottom:6px; }
+    .actions span { margin-right:12px; cursor:pointer; user-select:none; }
+    .actions .active { color:#79ffe1; }
+    .comments { margin-top:10px; }
+    .comment { font-size:14px; margin:6px 0; background:#0e1422; padding:8px; border-radius:6px; }
+    .comment .actions { margin-top:6px; }
+    input[type="text"] {
+      width:100%; padding:8px; border-radius:6px; border:1px solid #243042; background:#0e1422; color:#e6e6e6;
+    }
+  </style>
+</head>
+<body>
+  <h2>Demo Feed</h2>
+  <div id="feed"></div>
+
+  <script>
+    const feed = document.getElementById("feed");
+
+    const handles = ["shadowfox","cyberowl","netwatcher","cryptomoss","anonymind","bytehunter","silentwave",
+                     "darkstream","privycat","ghostline","fogwalker","nightreader","layeredpaths","quietmapper"];
+    const suffixes = ["","alpha","beta","gamma","nova","echo","iris","lynx","sage"];
+
+    function randomHandle(i){
+      const base = handles[i % handles.length];
+      const suf = Math.random()<0.3 ? suffixes[Math.floor(Math.random()*suffixes.length)] : "";
+      return "@"+base+(suf?("-"+suf):"");
+    }
+
+    function randomDate(){
+      const start = new Date("2025-11-15T00:00:00Z").getTime();
+      const end = Date.now();
+      return new Date(start + Math.random()*(end-start)).toLocaleString();
+    }
+
+    const tweetTexts = [
+      "Exploring privacy tools responsibly and their limitations.",
+      "Anonymity networks: balancing latency and usability.",
+      "Metadata hygiene matters more than people think.",
+      "Trust-minimization vs convenience in online platforms.",
+      "Resilience is built through consistent habits.",
+      "Verifying sources is slow but safer.",
+      "Compartmentalization reduces risk across identities.",
+      "Operational security is about consistency, not gadgets.",
+      "Ethics guide research; privacy needs integrity.",
+      "Routing paths affect timing and perception.",
+      "Responsible disclosure requires calm documentation.",
+      "Learning from incident reviews improves workflows.",
+      "Avoid sensationalism; focus on facts.",
+      "Data minimization protects people.",
+      "Transparency in methods builds credibility.",
+      "Latency teaches patience and discipline.",
+      "Cross-check signals to avoid false positives.",
+      "Endpoint hygiene matters as much as networks.",
+      "Audit trails should be minimal and clear.",
+      "Consistency outperforms flashy setups."
+    ];
+    function getVariedTweetText(index){ return tweetTexts[index % tweetTexts.length]; }
+
+    const commentTexts = [
+      "Privacy is a practice; tools help but habits matter most.",
+      "Anonymity networks change routing and latency—observe before judging.",
+      "Metadata hygiene is core to respectful research.",
+      "Compartmentalization reduces risk between identities.",
+      "Responsible disclosure needs calm process and documentation.",
+      "Verification over speculation keeps work grounded.",
+      "Data minimization protects people and reduces liability.",
+      "Operational security is about consistency, not gadgets.",
+      "Separate contexts to avoid cross-contamination of signals.",
+      "Logs can reveal patterns—collect less, with purpose.",
+      "Threat models should evolve with real-world signals.",
+      "Measure outcomes; iterate deliberately.",
+      "Avoid sensationalism; focus on facts and reproducibility.",
+      "Clear boundaries protect teams and subjects.",
+      "Latency teaches patience; plan accordingly."
+    ];
+    function getVariedCommentText(index){ return commentTexts[index % commentTexts.length]; }
+
+    function storageKey(elemKey){ return `demo:toggle:${elemKey}`; }
+    function restoreToggle(btn, key){
+      const active = localStorage.getItem(key) === "1";
+      btn.classList.toggle("active", active);
+    }
+    function toggleCount(btn, key){
+      const countEl = btn.querySelector(".count");
+      const isActive = btn.classList.contains("active");
+      const n = parseInt(countEl.textContent, 10) || 0;
+      if (isActive) {
+        btn.classList.remove("active");
+        countEl.textContent = Math.max(0, n - 1);
+        localStorage.setItem(key, "0");
+      } else {
+        btn.classList.add("active");
+        countEl.textContent = n + 1;
+        localStorage.setItem(key, "1");
+      }
+    }
+
+    function attachHandlers(container, elemKey){
+      const likeBtn = container.querySelector(".like");
+      const repostBtn = container.querySelector(".repost");
+      if (likeBtn) {
+        restoreToggle(likeBtn, storageKey(elemKey+":like"));
+        likeBtn.addEventListener("click", () => toggleCount(likeBtn, storageKey(elemKey+":like")));
+      }
+      if (repostBtn) {
+        restoreToggle(repostBtn, storageKey(elemKey+":repost"));
+        repostBtn.addEventListener("click", () => toggleCount(repostBtn, storageKey(elemKey+":repost")));
+      }
+
+      const input = container.querySelector("input[type='text']");
+      const list = container.querySelector(".comment-list");
+      if (input && list) {
+        input.addEventListener("keydown",(e)=>{
+          if(e.key==="Enter" && input.value.trim()!==""){
+            const cdiv = document.createElement("div");
+            cdiv.className = "comment";
+            cdiv.innerHTML = `
+              <div>${escapeHtml(input.value.trim())}</div>
+              <div class="actions">
+                <span class="like">❤️ <span class="count">0</span></span>
+                <span class="repost">🔁 <span class="count">0</span></span>
+              </div>
+            `;
+            const uniqueKey = elemKey + ":usercomment:" + Date.now();
+            attachHandlers(cdiv, uniqueKey);
+            list.appendChild(cdiv);
+            input.value = "";
+          }
+        });
+      }
+    }
+
+    function escapeHtml(s){
+      return s.replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+
+    let tweetIndex = 0;
+    function addTweet(){
+      const handle = randomHandle(tweetIndex);
+      const date = randomDate();
+      const likes = Math.floor(Math.random()*20);
+      const reposts = Math.floor(Math.random()*10);
+
+      const div = document.createElement("div");
+      div.className = "tweet";
+      div.innerHTML = `
+        <div class="meta">${handle} — ${date}</div>
+        <div class="content">${getVariedTweetText(tweetIndex)}</div>
+        <div class="actions">
+          <span class="like">❤️ <span class="count">${likes}</span></span>
+          <span class="repost">🔁 <span class="count">${reposts}</span></span>
+        </div>
+        <div class="comments">
+          <input type="text" placeholder="Write a comment..." />
+          <div class="comment-list"></div>
+        </div>
+      `;
+      attachHandlers(div, tweetIndex);
+      feed.prepend(div);
+
+      const initialComments = Math.floor(Math.random()*3);
+      const list = div.querySelector(".comment-list");
+      for (let c = 0; c < initialComments; c++) {
+        const cdiv = document.createElement("div");
+        cdiv.className = "comment";
+        cdiv.innerHTML = `
+          <div>${getVariedCommentText(tweetIndex*3 + c)}</div>
+          <div class="actions">
+            <span class="like">❤️ <span class="count">${Math.floor(Math.random()*5)}</span></span>
+            <span class="repost">🔁 <span class="count">${Math.floor(Math.random()*3)}</span></span>
+          </div>
+        `;
+        attachHandlers(cdiv, tweetIndex*3 + c);
+        list.appendChild(cdiv);
+      }
+
+      tweetIndex++;
+    }
+
+    // Ξεκινάμε μερικά tweets αμέσως
+    for(let i=0; i<5; i++){ addTweet(); }
+
+    // Και μετά συνεχίζει να προσθέτει νέα κάθε 3 δευτερόλεπτα
+    setInterval(addTweet, 3000);
+  </script>
+</body>
+</html>
